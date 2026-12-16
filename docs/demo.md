@@ -48,9 +48,10 @@ Claude to check in at each point marked **Confirm**.
    **Confirm.**
 7. **Upload.** Claude uploads in chunks and reports progress, then waits
    for Permanent to finish processing.
-8. **Share.** "Can I send this to the family?" Claude asks who should be
-   able to open it, then makes a share link. Open it together in the
-   browser to see the story on Permanent.
+8. **Share.** Claude brings up the sharing choice made while curating, or
+   asks who should be able to open it. If the member wants a link, Claude
+   makes one once they say yes. Open it together in the browser to see the
+   story on Permanent.
 9. **Optional: publish.** Only if the member wants the story on their
    public archive page. Claude explains what public means and waits for
    an explicit yes. Publishing needs the owner or manager role.

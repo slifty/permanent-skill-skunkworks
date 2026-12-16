@@ -19,6 +19,16 @@ until the member has reviewed it.
 1. **Understand the event.** Ask for the event's name, date and place, who
    it was for, and where the photos are. Ask only what you can't work out
    from the photos. One question at a time is kinder than a form.
+   Also ask who they'd like to see the finished story, and record the
+   answer as the event's `sharing`:
+   - `private`: only the archive's members.
+   - `anyone_with_link`: anyone they send a link to.
+   - `permanent_account`: people with the link who sign in to Permanent.
+   - `public`: everyone on the internet.
+
+   This is only a plan. Nothing is shared now, and they can change their
+   mind. If they aren't sure yet, leave `sharing` out.
+
 2. **Scan.** Call `scan_photos` with the folders or files the member gave
    you. Use absolute paths on the member's computer. Report back in one or
    two sentences: how many photos and videos, how many exact duplicates,
@@ -77,15 +87,19 @@ until the member has reviewed it.
    the photo folder as `story-manifest.json` unless the member prefers
    somewhere else. If validation fails, fix the manifest and save again.
 9. **Review with the member.** Summarize each story (title, number of
-   photos, cover, the first line of its description) and tell them where
-   the manifest is saved. Invite changes. If they edit the file themselves,
-   call `read_story_manifest` to pick up their edits.
+   photos, cover, the first line of its description), say who they plan to
+   share it with, and tell them where the manifest is saved. Invite
+   changes. If they edit the file themselves, call `read_story_manifest` to
+   pick up their edits.
 
 If a tool fails in a way that looks like a fault in the plugin rather
 than a problem with the photos, follow the report-plugin-problem skill.
 
 Uploading to Permanent is a separate step. Don't start it, and don't say
 the photos are on Permanent, until the member has approved the manifest.
+When they're ready, use the put-story-on-permanent skill. Don't call the
+upload tools directly: the skill also confirms where the story goes and
+follows through on sharing.
 
 ## Care with people's photos
 
@@ -105,7 +119,8 @@ the photos are on Permanent, until the member has approved the manifest.
 		"title": "Grandma Rosa's 90th birthday",
 		"description": "Family from four states came to celebrate.",
 		"date": "2024-06-01",
-		"location": { "name": "Austin, Texas" }
+		"location": { "name": "Austin, Texas" },
+		"sharing": "anyone_with_link"
 	},
 	"stories": [
 		{
