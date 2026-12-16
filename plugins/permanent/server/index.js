@@ -39042,7 +39042,7 @@ var StoryProgress = class {
 import { readFile as readFile4, readdir } from "node:fs/promises";
 import { dirname as dirname3, join as join5, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-var SERVER_VERSION = "0.1.23";
+var SERVER_VERSION = "0.1.24";
 var PLUGIN_NAME = "permanent";
 var pluginManifest = external_exports.looseObject({
   name: external_exports.string(),
@@ -39543,6 +39543,9 @@ var manifestItem = external_exports.object({
 var permanentFolderId = external_exports.number().int().positive().optional().describe(
   "Filled in when the story is put on Permanent, so a renamed story keeps its folder. Leave it alone."
 );
+var sharing = external_exports.enum(["private", "anyone_with_link", "permanent_account", "public"]).describe(
+  "Who the member wants to see the finished story: only the archive's members (private), anyone with a share link, people with the link who sign in to Permanent, or everyone on the internet (public). Leave it out until the member has said. It records a plan; it isn't consent to publish."
+);
 var manifestStory = external_exports.object({
   title: external_exports.string().min(1),
   description: external_exports.string().optional().describe("The story's narrative, shown with the folder on Permanent"),
@@ -39557,6 +39560,7 @@ var storyManifest = external_exports.object({
     description: external_exports.string().optional(),
     date: date5.optional(),
     location: location.optional(),
+    sharing: sharing.optional(),
     permanentFolderId
   }),
   stories: external_exports.array(manifestStory).min(1),
@@ -41875,6 +41879,7 @@ var applyStoryManifest = async (request) => {
     manifest.event.permanentFolderId
   );
   await rememberFolder(context, manifest.event, eventFolder.folderId);
+  const sharing2 = isPublicKind(parent.kind) ? "already_public" : manifest.event.sharing ?? "not_asked";
   const stories = [];
   const unfinished = [];
   const reachedEnd = await runInOrder(manifest.stories, async (story) => {
@@ -41898,6 +41903,7 @@ var applyStoryManifest = async (request) => {
       done: false,
       eventFolderId: eventFolder.folderId,
       ...notStarted.length > 0 ? { notStarted } : {},
+      sharing: sharing2,
       stories
     };
   }
@@ -41911,10 +41917,16 @@ var applyStoryManifest = async (request) => {
       done: false,
       eventFolderId: eventFolder.folderId,
       eventProblem: describe5(error62),
+      sharing: sharing2,
       stories
     };
   }
-  return { done: true, eventFolderId: eventFolder.folderId, stories };
+  return {
+    done: true,
+    eventFolderId: eventFolder.folderId,
+    sharing: sharing2,
+    stories
+  };
 };
 
 // src/tools/story.ts
@@ -41938,7 +41950,7 @@ var registerStoryTools = (server, {
     "apply_story_manifest",
     {
       title: "Put a story manifest on Permanent",
-      description: "Put an approved story manifest on Permanent: creates a folder for the event inside parentFolderId and a folder per story inside it, uploads each story's files, sets titles, descriptions, dates, locations, alt text and keywords, then sets each story's narrative, cover and date order. Safe to call again: finished work is skipped, and edits made to the manifest since the last call are applied. Works for a limited time per call; if `done` is false, call again.",
+      description: "Put an approved story manifest on Permanent. Follow the put-story-on-permanent skill, which covers choosing the archive, confirming, and sharing afterwards. Creates a folder for the event inside parentFolderId and a folder per story inside it, uploads each story's files, sets titles, descriptions, dates, locations, alt text and keywords, then sets each story's narrative, cover and date order. Safe to call again: finished work is skipped, and edits made to the manifest since the last call are applied. Works for a limited time per call; if `done` is false, call again. It makes no share link or public copy, but anything put in a public folder is visible to everyone at once, so pass allowPublic only after the member has explicitly agreed to that. `sharing` says who the member wants to see it, `not_asked` if you still need to ask, or `already_public` if it went into a public folder.",
       inputSchema: {
         archiveId: id6,
         parentFolderId: id6.describe(

@@ -52,7 +52,7 @@ export const registerStoryTools = (
 		{
 			title: "Put a story manifest on Permanent",
 			description:
-				"Put an approved story manifest on Permanent: creates a folder for the event inside parentFolderId and a folder per story inside it, uploads each story's files, sets titles, descriptions, dates, locations, alt text and keywords, then sets each story's narrative, cover and date order. Safe to call again: finished work is skipped, and edits made to the manifest since the last call are applied. Works for a limited time per call; if `done` is false, call again.",
+				"Put an approved story manifest on Permanent. Follow the put-story-on-permanent skill, which covers choosing the archive, confirming, and sharing afterwards. Creates a folder for the event inside parentFolderId and a folder per story inside it, uploads each story's files, sets titles, descriptions, dates, locations, alt text and keywords, then sets each story's narrative, cover and date order. Safe to call again: finished work is skipped, and edits made to the manifest since the last call are applied. Works for a limited time per call; if `done` is false, call again. It makes no share link or public copy, but anything put in a public folder is visible to everyone at once, so pass allowPublic only after the member has explicitly agreed to that. `sharing` says who the member wants to see it, `not_asked` if you still need to ask, or `already_public` if it went into a public folder.",
 			inputSchema: {
 				archiveId: id,
 				parentFolderId: id.describe(

@@ -45,8 +45,10 @@ first. Never upload photos the member hasn't approved.
 4. **Confirm.** Before uploading, tell the member in one or two sentences
    what will happen. For example: "I'll create 'Rosa's 90th' in your
    family archive's My Files, with 4 stories and 38 photos. Nothing will be
-   public." When the environment isn't production, name it in the same
-   sentence ("…on Permanent's **dev** server"). Wait for a yes.
+   public." If the manifest's event has a `sharing` choice other than
+   `private`, add that you'll help with that once the upload is finished.
+   When the environment isn't production, name it in the same sentence
+   ("…on Permanent's **dev** server"). Wait for a yes.
 5. **Upload.** Call `apply_story_manifest` with the archive, the parent
    folder and the manifest's path. It does the work in time-limited
    chunks. While `done` is false, tell the member how far along it is
@@ -103,7 +105,30 @@ first. Never upload photos the member hasn't approved.
    manifest, or asks you to change a title or description, update the
    manifest and call `apply_story_manifest` again. Only what changed is
    updated.
-9. **Share it.** Ask the member who they want to see the story.
+9. **Share it.** Always do this step, even if a few files couldn't be
+   uploaded. The result's `sharing` is the choice the member made while
+   curating:
+   - `not_asked`: ask who they want to see the story.
+   - `already_public`: it's in a public folder. Say plainly that everyone
+     on the internet can see it, whatever they chose earlier.
+   - `private`: say that only the archive's members can see it, and that
+     they can share it whenever they like. Don't say this if it has
+     already been shared or published.
+   - `anyone_with_link` or `permanent_account`: don't ask again who it's
+     for. Say who will be able to see what, wait for a yes, then share the
+     event folder with that `access`.
+   - `public`: follow "Publishing" below. The earlier choice isn't the
+     explicit yes that publishing needs.
+
+   If they choose now or change their mind, record it: call
+   `read_story_manifest`, change only `sharing`, and save it with every
+   `permanentFolderId` still in place. Losing those would upload the story
+   again.
+
+   If they've already shared it and their choice hasn't changed, don't go
+   through this again. If they now want fewer people to see it, tell them
+   that a link or public copy made earlier still works, and that they need
+   to remove it in Permanent's web app. The plugin can't.
 
 ## Sharing a story
 

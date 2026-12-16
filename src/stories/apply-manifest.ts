@@ -33,6 +33,7 @@ import type { StoryProgress } from "./progress.ts";
 
 type ManifestStory = StoryManifest["stories"][number];
 type ManifestItem = ManifestStory["items"][number];
+type Sharing = NonNullable<StoryManifest["event"]["sharing"]>;
 
 export interface ApplyRequest {
 	client: PermanentClient;
@@ -71,6 +72,7 @@ export interface ApplyReport {
 	eventFolderId: number;
 	eventProblem?: string;
 	notStarted?: string[];
+	sharing: Sharing | "not_asked" | "already_public";
 	stories: StoryReport[];
 }
 
@@ -367,6 +369,9 @@ export const applyStoryManifest = async (
 		manifest.event.permanentFolderId,
 	);
 	await rememberFolder(context, manifest.event, eventFolder.folderId);
+	const sharing = isPublicKind(parent.kind)
+		? "already_public"
+		: (manifest.event.sharing ?? "not_asked");
 	const stories: StoryReport[] = [];
 	const unfinished: string[] = [];
 	const reachedEnd = await runInOrder(manifest.stories, async (story) => {
@@ -392,6 +397,7 @@ export const applyStoryManifest = async (
 			done: false,
 			eventFolderId: eventFolder.folderId,
 			...(notStarted.length > 0 ? { notStarted } : {}),
+			sharing,
 			stories,
 		};
 	}
@@ -408,8 +414,14 @@ export const applyStoryManifest = async (
 			done: false,
 			eventFolderId: eventFolder.folderId,
 			eventProblem: describe(error),
+			sharing,
 			stories,
 		};
 	}
-	return { done: true, eventFolderId: eventFolder.folderId, stories };
+	return {
+		done: true,
+		eventFolderId: eventFolder.folderId,
+		sharing,
+		stories,
+	};
 };

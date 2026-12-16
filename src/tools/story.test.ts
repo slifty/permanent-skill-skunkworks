@@ -159,6 +159,52 @@ describe("apply_story_manifest", () => {
 		expect(arrivals.thumbArchiveNbr).toBe(must(rosa).archiveNbr);
 	});
 
+	it.each([
+		[undefined, "not_asked"],
+		["private", "private"],
+		["anyone_with_link", "anyone_with_link"],
+		["permanent_account", "permanent_account"],
+		["public", "public"],
+	] as const)(
+		"with sharing %s in the manifest, reports %s and shares nothing",
+		async (sharing, reported) => {
+			const { test, archive, manifest, manifestPath } = await setUp();
+			manifest.event.sharing = sharing;
+			await writeManifest(manifestPath, manifest);
+			const client = await connectClient(test);
+
+			const outcome = await callTool(client, "apply_story_manifest", {
+				archiveId: 7,
+				parentFolderId: MY_FILES_ID,
+				manifestPath,
+			});
+
+			expect(outcome.json()).toMatchObject({ done: true, sharing: reported });
+			expect((await readManifest(manifestPath)).event.sharing).toBe(sharing);
+			expect(archive.shareLinks).toEqual([]);
+			expect(archive.queuedCopies).toBe(0);
+			expect(must(archive.folderNamed("Rosa's 90th")).parentFolderId).toBe(
+				MY_FILES_ID,
+			);
+		},
+	);
+
+	it("says a story put in Public is already public, whatever was planned", async () => {
+		const { test, manifest, manifestPath } = await setUp();
+		manifest.event.sharing = "private";
+		await writeManifest(manifestPath, manifest);
+		const client = await connectClient(test);
+
+		const outcome = await callTool(client, "apply_story_manifest", {
+			archiveId: 7,
+			parentFolderId: PUBLIC_ID,
+			manifestPath,
+			allowPublic: true,
+		});
+
+		expect(outcome.json()).toMatchObject({ sharing: "already_public" });
+	});
+
 	it("is safe to run again and applies the member's edits", async () => {
 		const { test, archive, manifestPath, manifest } = await setUp();
 		const client = await connectClient(test);
@@ -719,6 +765,7 @@ describe("apply_story_manifest", () => {
 		expect(outcome.json()).toMatchObject({
 			done: false,
 			notStarted: ["Everyone arrives", "Ninety candles"],
+			sharing: "not_asked",
 		});
 	});
 

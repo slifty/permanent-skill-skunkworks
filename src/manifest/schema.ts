@@ -49,6 +49,12 @@ const permanentFolderId = z
 		"Filled in when the story is put on Permanent, so a renamed story keeps its folder. Leave it alone.",
 	);
 
+const sharing = z
+	.enum(["private", "anyone_with_link", "permanent_account", "public"])
+	.describe(
+		"Who the member wants to see the finished story: only the archive's members (private), anyone with a share link, people with the link who sign in to Permanent, or everyone on the internet (public). Leave it out until the member has said. It records a plan; it isn't consent to publish.",
+	);
+
 export const manifestStory = z.object({
 	title: z.string().min(1),
 	description: z
@@ -70,6 +76,7 @@ export const storyManifest = z
 			description: z.string().optional(),
 			date: date.optional(),
 			location: location.optional(),
+			sharing: sharing.optional(),
 			permanentFolderId,
 		}),
 		stories: z.array(manifestStory).min(1),
