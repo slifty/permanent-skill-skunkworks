@@ -1,5 +1,5 @@
 import { runInOrder } from "../concurrency.ts";
-import { edtfToDisplayRange } from "../dates/edtf.ts";
+import { edtfToDisplayRange, hasUtcOffset } from "../dates/edtf.ts";
 import { readManifest, writeManifest } from "../manifest/file.ts";
 import {
 	findArchive,
@@ -132,7 +132,13 @@ const applyKeywords = async (
 	);
 };
 
+const OVERWRITTEN_EDTF_VERSION = 2;
 const ITEM_METADATA_VERSION = 3;
+const OFFSET_ITEM_METADATA_VERSION = 4;
+const VERSIONS_WITH_WRONG_DATES = [
+	OVERWRITTEN_EDTF_VERSION,
+	ITEM_METADATA_VERSION,
+];
 
 const applyItemMetadata = async (
 	context: ApplyContext,
@@ -141,15 +147,31 @@ const applyItemMetadata = async (
 ): Promise<void> => {
 	const { keywords = [], ...details } = item;
 	const key = `record:${recordId}`;
-	const digest = digestOf({ version: ITEM_METADATA_VERSION, details });
+	const digestFor = (version: number): string => digestOf({ version, details });
+	const digest = digestFor(
+		hasUtcOffset(details.date)
+			? OFFSET_ITEM_METADATA_VERSION
+			: ITEM_METADATA_VERSION,
+	);
 	if (!(await context.progress.isApplied(key, digest))) {
-		await updateRecord(context.client, context.archiveId, recordId, {
-			title: details.title,
-			description: details.description,
-			date: details.date,
-			location: details.location,
-			altText: details.altText,
-		});
+		const onlyDateIsWrong = await context.progress.isAnyApplied(
+			key,
+			VERSIONS_WITH_WRONG_DATES.map(digestFor),
+		);
+		await updateRecord(
+			context.client,
+			context.archiveId,
+			recordId,
+			onlyDateIsWrong
+				? { date: details.date }
+				: {
+						title: details.title,
+						description: details.description,
+						date: details.date,
+						location: details.location,
+						altText: details.altText,
+					},
+		);
 		await context.progress.markApplied(key, digest);
 	}
 	await applyKeywords(context, recordId, keywords);

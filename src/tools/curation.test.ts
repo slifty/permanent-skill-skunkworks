@@ -145,6 +145,28 @@ describe("curation tools", () => {
 		expect(photo).toBeDefined();
 	});
 
+	it.each([
+		["2024-06-01T14:00:00", true],
+		["2024-06-01T14:00:00-05:00", false],
+	])(
+		"for an item dated %s, notes a missing offset: %s",
+		async (date, noted) => {
+			const { client, root, photo } = await setUp();
+
+			const outcome = await callTool(client, "save_story_manifest", {
+				path: join(root, "story-manifest.json"),
+				manifest: {
+					version: 1,
+					event: { title: "Party", date: "2024-06-01" },
+					stories: [{ title: "Arrivals", items: [{ path: photo, date }] }],
+				},
+			});
+
+			expect(outcome.isError).toBe(false);
+			expect(outcome.text.includes("1 date(s) have a time")).toBe(noted);
+		},
+	);
+
 	it("reports a manifest the member broke while editing", async () => {
 		const { client, root } = await setUp();
 		const manifestPath = join(root, "story-manifest.json");

@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { z } from "zod";
+import { manifestTimeZoneNote } from "../dates/time-zone-note.ts";
 import { readManifest, writeManifest } from "../manifest/file.ts";
 import { storyManifest } from "../manifest/schema.ts";
 import { scanMedia } from "../photos/scan.ts";
@@ -85,6 +86,7 @@ export const registerCurationTools = (server: McpServer): void => {
 					(total, story) => total + story.items.length,
 					0,
 				),
+				...manifestTimeZoneNote(manifest),
 			});
 		},
 	);
@@ -100,6 +102,9 @@ export const registerCurationTools = (server: McpServer): void => {
 			},
 			annotations: { readOnlyHint: true, openWorldHint: false },
 		},
-		async ({ path }) => jsonResult(await readManifest(path)),
+		async ({ path }) => {
+			const manifest = await readManifest(path);
+			return jsonResult({ ...manifest, ...manifestTimeZoneNote(manifest) });
+		},
 	);
 };

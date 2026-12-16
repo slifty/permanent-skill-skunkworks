@@ -66,6 +66,15 @@ export const isEdtfDateTime = (value: string): boolean => {
 	);
 };
 
+export const lacksUtcOffset = (value: string | undefined): boolean => {
+	const groups =
+		value === undefined ? undefined : DATE_TIME.exec(value)?.groups;
+	return groups !== undefined && groups.zone === undefined;
+};
+
+export const hasUtcOffset = (value: string | undefined): boolean =>
+	value !== undefined && isEdtfDateTime(value) && !lacksUtcOffset(value);
+
 const isInstant = (value: string): boolean =>
 	isDate(value) || isEdtfDateTime(value);
 
@@ -101,6 +110,12 @@ export const isSupportedEdtf = (value: string): boolean =>
 const QUALIFIERS = /[?~%]/gv;
 const MONTH_LENGTH = 7;
 const YEAR_LENGTH = 4;
+const DATE_TIME_LENGTH = 19;
+
+const toUtcWithoutZone = (dateTime: string): string =>
+	lacksUtcOffset(dateTime)
+		? dateTime
+		: new Date(dateTime).toISOString().slice(0, DATE_TIME_LENGTH);
 
 export const edtfToDisplayDate = (value: string): string | undefined => {
 	if (!isSupportedEdtf(value)) {
@@ -112,7 +127,7 @@ export const edtfToDisplayDate = (value: string): string | undefined => {
 		"",
 	);
 	if (instant.includes("T")) {
-		return instant;
+		return toUtcWithoutZone(instant);
 	}
 	if (instant.length === YEAR_LENGTH) {
 		return `${instant}-01-01T00:00:00`;

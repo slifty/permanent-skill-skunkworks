@@ -15,6 +15,7 @@ import { buildJpeg } from "../testing/jpeg.ts";
 import { must } from "../testing/must.ts";
 import { startTestPermanent } from "../testing/permanent.ts";
 import type { StoryManifest } from "../manifest/schema.ts";
+import type { FakeRecord } from "../testing/fake-archive.ts";
 import type { TestPermanent } from "../testing/permanent.ts";
 
 let permanent: TestPermanent | undefined = undefined;
@@ -192,6 +193,48 @@ describe("apply_story_manifest", () => {
 			(record) => record.uploadFileName === "IMG_0001.jpg",
 		);
 		expect(cousins?.tags).toEqual(["arrivals", "cousins"]);
+	});
+
+	it("repairs only the dates of items an earlier version applied", async () => {
+		const { test, archive, manifest, manifestPath } = await setUp();
+		const { items } = must(manifest.stories[0]);
+		must(items[0]).date = "2024-06-01T10:00:00-05:00";
+		await writeManifest(manifestPath, manifest);
+		const client = await connectClient(test);
+		const request = { archiveId: 7, parentFolderId: MY_FILES_ID, manifestPath };
+		const first = await callTool(client, "apply_story_manifest", request);
+		const recordFor = (fileName: string): FakeRecord =>
+			must(
+				[...archive.records.values()].find(
+					(record) => record.uploadFileName === fileName,
+				),
+			);
+		const withOffset = recordFor("IMG_0001.jpg");
+		const withoutOffset = recordFor("IMG_0002.jpg");
+		const markAppliedByLastVersion = async (
+			{ recordId }: FakeRecord,
+			item: (typeof items)[number],
+		): Promise<void> => {
+			const { keywords: _keywords, ...details } = item;
+			await test.progress.markApplied(
+				`record:${recordId}`,
+				digestOf({ version: 3, details }),
+			);
+		};
+		await markAppliedByLastVersion(withOffset, must(items[0]));
+		await markAppliedByLastVersion(withoutOffset, must(items[1]));
+		withOffset.displayDT = "2024-06-01T10:00:00";
+		withOffset.displayName = "Retitled on Permanent";
+		withoutOffset.altText = "Edited on Permanent.";
+
+		await callTool(client, "apply_story_manifest", request);
+
+		expect(first.json()).toHaveProperty("timeZoneNote");
+		expect(withOffset).toMatchObject({
+			displayName: "Retitled on Permanent",
+			displayDT: "2024-06-01T15:00:00",
+		});
+		expect(withoutOffset.altText).toBe("Edited on Permanent.");
 	});
 
 	it("keeps a story's folder when the member renames it", async () => {
@@ -785,6 +828,35 @@ describe("set_record_details and set_folder_details", () => {
 			edtfDate: "1944%",
 			date: "1944-01-01T00:00:00",
 		});
+	});
+
+	it("keeps a time's offset and dates the file at that moment in UTC", async () => {
+		const { test, archive, manifestPath } = await setUp();
+		const client = await connectClient(test);
+		await callTool(client, "apply_story_manifest", {
+			archiveId: 7,
+			parentFolderId: MY_FILES_ID,
+			manifestPath,
+		});
+		const { folderId } = must(archive.folderNamed("Ninety candles"));
+		const cake = must(archive.recordsIn(folderId)[0]);
+		const setDate = async (date: string): Promise<unknown> =>
+			(
+				await callTool(client, "set_record_details", {
+					archiveId: 7,
+					recordId: cake.recordId,
+					date,
+				})
+			).json();
+
+		const withOffset = await setDate("2026-09-22T19:37:59-04:00");
+
+		expect(withOffset).not.toHaveProperty("timeZoneNote");
+		expect(cake).toMatchObject({
+			displayTime: "2026-09-22T19:37:59-04:00",
+			displayDT: "2026-09-22T23:37:59",
+		});
+		expect(await setDate("2026-09-22T19:37:59")).toHaveProperty("timeZoneNote");
 	});
 
 	it("says so when Permanent doesn't store a file's EDTF date", async () => {

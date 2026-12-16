@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { z } from "zod";
+import { planTimeZoneNote } from "../dates/time-zone-note.ts";
 import { applyDescriptionPlan } from "../describe/apply-plan.ts";
 import { descriptionPlan, readPlan, writePlan } from "../describe/plan.ts";
 import { viewRecord } from "../permanent/view.ts";
@@ -31,7 +32,7 @@ export const registerDescribeTools = (
 		{
 			title: "Look at a Permanent file",
 			description:
-				"Show a file that's already on Permanent: its preview image (so you can see it) and its current title, description, date and alt text. Fields that are empty, or a title that is just the file name, are left out. edtfDate is the date as Permanent stores it, with any approximate or uncertain mark and range; date is the older field, which holds only a start date and time.",
+				"Show a file that's already on Permanent: its preview image (so you can see it) and its current title, description, date and alt text. Fields that are empty, or a title that is just the file name, are left out. edtfDate is the date as Permanent stores it, with any approximate or uncertain mark and range; date is the older field, which holds only a start date and time, in UTC, so take the local day and time from edtfDate.",
 			inputSchema: { archiveId: id, recordId: id },
 			annotations: { readOnlyHint: true, openWorldHint: true },
 		},
@@ -76,6 +77,7 @@ export const registerDescribeTools = (
 			jsonResult({
 				savedPath: await writePlan(path, plan),
 				entries: plan.entries.length,
+				...planTimeZoneNote(plan),
 			}),
 	);
 
@@ -88,7 +90,10 @@ export const registerDescribeTools = (
 			inputSchema: { path: absolutePath },
 			annotations: { readOnlyHint: true, openWorldHint: false },
 		},
-		async ({ path }) => jsonResult(await readPlan(path)),
+		async ({ path }) => {
+			const plan = await readPlan(path);
+			return jsonResult({ ...plan, ...planTimeZoneNote(plan) });
+		},
 	);
 
 	server.registerTool(
@@ -106,14 +111,15 @@ export const registerDescribeTools = (
 			},
 		},
 		async ({ path }) =>
-			jsonResult(
-				await applyDescriptionPlan({
+			jsonResult({
+				...(await applyDescriptionPlan({
 					client,
 					progress,
 					path,
 					deadline:
 						Date.now() + (applyBudgetMilliseconds ?? APPLY_BUDGET_MILLISECONDS),
-				}),
-			),
+				})),
+				...planTimeZoneNote(await readPlan(path)),
+			}),
 	);
 };

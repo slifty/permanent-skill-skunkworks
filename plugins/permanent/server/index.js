@@ -39016,6 +39016,10 @@ var StoryProgress = class {
   async isApplied(key, digest) {
     return (await this.read())[key] === digest;
   }
+  async isAnyApplied(key, digests) {
+    const { [key]: applied } = await this.read();
+    return applied !== void 0 && digests.includes(applied);
+  }
   async markApplied(key, digest) {
     const next = this.pending.then(async () => {
       const entries = await this.read();
@@ -39038,7 +39042,7 @@ var StoryProgress = class {
 import { readFile as readFile4, readdir } from "node:fs/promises";
 import { dirname as dirname3, join as join5, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-var SERVER_VERSION = "0.1.22";
+var SERVER_VERSION = "0.1.23";
 var PLUGIN_NAME = "permanent";
 var pluginManifest = external_exports.looseObject({
   name: external_exports.string(),
@@ -39340,7 +39344,7 @@ var registerArchiveTools = (server, client) => {
     "browse_folder",
     {
       title: "Browse a Permanent folder",
-      description: "Show a folder's sub-folders and files. Without a folderId, shows the archive's top-level folders: 'My Files' (root.private, where new work goes) and 'Public' (root.public, visible to everyone). edtfDate is the date as Permanent stores it, with any approximate or uncertain mark and range; date is the older field, which holds only a start date and time. For a folder nobody has dated, edtfDate can be just when it was created, so go by date and endDate.",
+      description: "Show a folder's sub-folders and files. Without a folderId, shows the archive's top-level folders: 'My Files' (root.private, where new work goes) and 'Public' (root.public, visible to everyone). edtfDate is the date as Permanent stores it, with any approximate or uncertain mark and range; date is the older field, which holds only a start date and time, in UTC, so take the local day and time from edtfDate. For a folder nobody has dated, edtfDate can be just when it was created, so go by date and endDate.",
       inputSchema: {
         archiveId: id,
         folderId: id.optional()
@@ -39388,13 +39392,6 @@ var registerArchiveTools = (server, client) => {
 // src/tools/curation.ts
 import { isAbsolute as isAbsolute3 } from "node:path";
 
-// src/manifest/file.ts
-import { chmod as chmod2, mkdir as mkdir3, readFile as readFile5, writeFile as writeFile3 } from "node:fs/promises";
-import { dirname as dirname4, isAbsolute as isAbsolute2 } from "node:path";
-
-// src/manifest/schema.ts
-import { isAbsolute } from "node:path";
-
 // src/dates/edtf.ts
 var DATE = new RegExp("^(?<year>\\d{4})(?:-(?<month>\\d{2})(?:-(?<day>\\d{2}))?)?(?<qualifier>[?~%])?$", "v");
 var DATE_TIME = new RegExp("^(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2})T(?<hour>\\d{2}):(?<minute>\\d{2}):(?<second>\\d{2})(?<zone>Z|[+\\-](?<zoneHour>\\d{2}):(?<zoneMinute>\\d{2}))?$", "v");
@@ -39439,6 +39436,11 @@ var isEdtfDateTime = (value) => {
   const { year = "", month = "", day: day2 = "" } = groups;
   return isCalendarDate(Number(year), Number(month), Number(day2)) && isTimeOfDay(groups);
 };
+var lacksUtcOffset = (value) => {
+  const groups = value === void 0 ? void 0 : DATE_TIME.exec(value)?.groups;
+  return groups !== void 0 && groups.zone === void 0;
+};
+var hasUtcOffset = (value) => value !== void 0 && isEdtfDateTime(value) && !lacksUtcOffset(value);
 var isInstant = (value) => isDate(value) || isEdtfDateTime(value);
 var isInOrder = (start, end) => {
   if (OPEN_INTERVAL_ENDS.has(start) || OPEN_INTERVAL_ENDS.has(end)) {
@@ -39463,6 +39465,8 @@ var isSupportedEdtf = (value) => value.includes("/") ? isInterval(value) : isIns
 var QUALIFIERS = new RegExp("[?~%]", "gv");
 var MONTH_LENGTH = 7;
 var YEAR_LENGTH = 4;
+var DATE_TIME_LENGTH = 19;
+var toUtcWithoutZone = (dateTime) => lacksUtcOffset(dateTime) ? dateTime : new Date(dateTime).toISOString().slice(0, DATE_TIME_LENGTH);
 var edtfToDisplayDate = (value) => {
   if (!isSupportedEdtf(value)) {
     return void 0;
@@ -39473,7 +39477,7 @@ var edtfToDisplayDate = (value) => {
     ""
   );
   if (instant.includes("T")) {
-    return instant;
+    return toUtcWithoutZone(instant);
   }
   if (instant.length === YEAR_LENGTH) {
     return `${instant}-01-01T00:00:00`;
@@ -39493,7 +39497,28 @@ var edtfToDisplayRange = (value) => {
   return { edtf: value, start, end: end ?? start };
 };
 
+// src/dates/time-zone-note.ts
+var timeZoneNote = (dates) => {
+  const { length: count } = dates.filter(lacksUtcOffset);
+  return count === 0 ? {} : {
+    timeZoneNote: `${count} date(s) have a time but no UTC offset, so Permanent will read them as UTC and may show the wrong time. Add the offset scan_photos gave, or ask the member for the time zone (2024-06-01T18:30:00-05:00).`
+  };
+};
+var manifestTimeZoneNote = ({
+  event,
+  stories
+}) => timeZoneNote([
+  event.date,
+  ...stories.flatMap((story) => story.items.map((item) => item.date))
+]);
+var planTimeZoneNote = ({ entries }) => timeZoneNote(entries.map((entry) => entry.date));
+
+// src/manifest/file.ts
+import { chmod as chmod2, mkdir as mkdir3, readFile as readFile5, writeFile as writeFile3 } from "node:fs/promises";
+import { dirname as dirname4, isAbsolute as isAbsolute2 } from "node:path";
+
 // src/manifest/schema.ts
+import { isAbsolute } from "node:path";
 var MANIFEST_VERSION = 1;
 var MAX_LATITUDE = 90;
 var MAX_LONGITUDE = 180;
@@ -39503,7 +39528,7 @@ var location = external_exports.object({
   name: external_exports.string().optional().describe("Human-readable place, e.g. 'Grandma's backyard, Austin TX'")
 });
 var date5 = external_exports.string().refine(isSupportedEdtf, { error: "Not a supported EDTF date" }).describe(
-  "EDTF date: '2024-06-01', '2024-06-01T18:30:00', '2024-06', '2024~' or '2024-06-01/2024-06-02'"
+  "EDTF date: '2024-06-01', '2024-06-01T18:30:00-05:00', '2024-06', '2024~' or '2024-06-01/2024-06-02'. Give a time its UTC offset; without one, Permanent reads it as UTC."
 );
 var absolutePath = external_exports.string().refine(isAbsolute, { error: "Must be an absolute path" });
 var manifestItem = external_exports.object({
@@ -39959,7 +39984,8 @@ var registerCurationTools = (server) => {
         items: manifest.stories.reduce(
           (total, story) => total + story.items.length,
           0
-        )
+        ),
+        ...manifestTimeZoneNote(manifest)
       });
     }
   );
@@ -39973,7 +39999,10 @@ var registerCurationTools = (server) => {
       },
       annotations: { readOnlyHint: true, openWorldHint: false }
     },
-    async ({ path }) => jsonResult(await readManifest(path))
+    async ({ path }) => {
+      const manifest = await readManifest(path);
+      return jsonResult({ ...manifest, ...manifestTimeZoneNote(manifest) });
+    }
   );
 };
 
@@ -40254,7 +40283,9 @@ var planEntry = external_exports.object({
   title: external_exports.string().trim().min(1).optional(),
   description: external_exports.string().optional(),
   altText: external_exports.string().optional(),
-  date: external_exports.string().refine(isSupportedEdtf, { error: "Not a supported EDTF date" }).optional(),
+  date: external_exports.string().refine(isSupportedEdtf, { error: "Not a supported EDTF date" }).optional().describe(
+    "Give a time its UTC offset ('2024-06-01T18:30:00-05:00'); without one, Permanent reads it as UTC."
+  ),
   overwrite: external_exports.union([
     external_exports.boolean(),
     external_exports.array(external_exports.enum(["title", "description", "altText", "date"]))
@@ -40303,9 +40334,21 @@ var writePlan = async (path, plan) => {
 var FIELDS = ["title", "description", "altText", "date"];
 var describe3 = (error62) => error62 instanceof Error ? error62.message : String(error62);
 var DATED_ENTRY_VERSION = 2;
-var entryDigest = (entry) => digestOf(
-  entry.date === void 0 ? entry : { version: DATED_ENTRY_VERSION, entry }
+var OFFSET_ENTRY_VERSION = 3;
+var versionedDigest = (version2, entry) => digestOf({ version: version2, entry });
+var entryDigest = (entry) => entry.date === void 0 ? digestOf(entry) : versionedDigest(
+  hasUtcOffset(entry.date) ? OFFSET_ENTRY_VERSION : DATED_ENTRY_VERSION,
+  entry
 );
+var digestsWithWrongDates = (entry) => [
+  digestOf(entry),
+  versionedDigest(DATED_ENTRY_VERSION, entry)
+];
+var onlyDate = ({ recordId, date: date6, overwrite }) => ({
+  recordId,
+  date: date6,
+  overwrite
+});
 var fieldsToWrite = (entry, current) => {
   const proposed = FIELDS.filter((field) => entry[field] !== void 0);
   const replaceable = (field) => entry.overwrite === true || Array.isArray(entry.overwrite) && entry.overwrite.includes(field);
@@ -40351,7 +40394,14 @@ var applyDescriptionPlan = async (request) => {
         plan.archiveId,
         entry.recordId
       );
-      const { write, keep } = fieldsToWrite(entry, current);
+      const onlyDateIsWrong = await request.progress.isAnyApplied(
+        key,
+        digestsWithWrongDates(entry)
+      );
+      const { write, keep } = fieldsToWrite(
+        onlyDateIsWrong ? onlyDate(entry) : entry,
+        current
+      );
       if (write.length > 0) {
         await writeFields(request.client, plan.archiveId, entry, write);
         report.updated.push({ recordId: entry.recordId, fields: write });
@@ -40382,7 +40432,7 @@ var registerDescribeTools = (server, { client, progress, applyBudgetMilliseconds
     "view_record",
     {
       title: "Look at a Permanent file",
-      description: "Show a file that's already on Permanent: its preview image (so you can see it) and its current title, description, date and alt text. Fields that are empty, or a title that is just the file name, are left out. edtfDate is the date as Permanent stores it, with any approximate or uncertain mark and range; date is the older field, which holds only a start date and time.",
+      description: "Show a file that's already on Permanent: its preview image (so you can see it) and its current title, description, date and alt text. Fields that are empty, or a title that is just the file name, are left out. edtfDate is the date as Permanent stores it, with any approximate or uncertain mark and range; date is the older field, which holds only a start date and time, in UTC, so take the local day and time from edtfDate.",
       inputSchema: { archiveId: id2, recordId: id2 },
       annotations: { readOnlyHint: true, openWorldHint: true }
     },
@@ -40421,7 +40471,8 @@ var registerDescribeTools = (server, { client, progress, applyBudgetMilliseconds
     },
     async ({ path, plan }) => jsonResult({
       savedPath: await writePlan(path, plan),
-      entries: plan.entries.length
+      entries: plan.entries.length,
+      ...planTimeZoneNote(plan)
     })
   );
   server.registerTool(
@@ -40432,7 +40483,10 @@ var registerDescribeTools = (server, { client, progress, applyBudgetMilliseconds
       inputSchema: { path: absolutePath2 },
       annotations: { readOnlyHint: true, openWorldHint: false }
     },
-    async ({ path }) => jsonResult(await readPlan(path))
+    async ({ path }) => {
+      const plan = await readPlan(path);
+      return jsonResult({ ...plan, ...planTimeZoneNote(plan) });
+    }
   );
   server.registerTool(
     "apply_description_plan",
@@ -40447,14 +40501,15 @@ var registerDescribeTools = (server, { client, progress, applyBudgetMilliseconds
         openWorldHint: true
       }
     },
-    async ({ path }) => jsonResult(
-      await applyDescriptionPlan({
+    async ({ path }) => jsonResult({
+      ...await applyDescriptionPlan({
         client,
         progress,
         path,
         deadline: Date.now() + (applyBudgetMilliseconds ?? APPLY_BUDGET_MILLISECONDS)
-      })
-    )
+      }),
+      ...planTimeZoneNote(await readPlan(path))
+    })
   );
 };
 
@@ -41647,19 +41702,37 @@ var applyKeywords = async (context, recordId, keywords) => {
     })
   );
 };
+var OVERWRITTEN_EDTF_VERSION = 2;
 var ITEM_METADATA_VERSION = 3;
+var OFFSET_ITEM_METADATA_VERSION = 4;
+var VERSIONS_WITH_WRONG_DATES = [
+  OVERWRITTEN_EDTF_VERSION,
+  ITEM_METADATA_VERSION
+];
 var applyItemMetadata = async (context, recordId, item) => {
   const { keywords = [], ...details } = item;
   const key = `record:${recordId}`;
-  const digest = digestOf({ version: ITEM_METADATA_VERSION, details });
+  const digestFor = (version2) => digestOf({ version: version2, details });
+  const digest = digestFor(
+    hasUtcOffset(details.date) ? OFFSET_ITEM_METADATA_VERSION : ITEM_METADATA_VERSION
+  );
   if (!await context.progress.isApplied(key, digest)) {
-    await updateRecord(context.client, context.archiveId, recordId, {
-      title: details.title,
-      description: details.description,
-      date: details.date,
-      location: details.location,
-      altText: details.altText
-    });
+    const onlyDateIsWrong = await context.progress.isAnyApplied(
+      key,
+      VERSIONS_WITH_WRONG_DATES.map(digestFor)
+    );
+    await updateRecord(
+      context.client,
+      context.archiveId,
+      recordId,
+      onlyDateIsWrong ? { date: details.date } : {
+        title: details.title,
+        description: details.description,
+        date: details.date,
+        location: details.location,
+        altText: details.altText
+      }
+    );
     await context.progress.markApplied(key, digest);
   }
   await applyKeywords(context, recordId, keywords);
@@ -41883,8 +41956,8 @@ var registerStoryTools = (server, {
         openWorldHint: true
       }
     },
-    async ({ archiveId, parentFolderId, manifestPath, allowPublic }) => jsonResult(
-      await applyStoryManifest({
+    async ({ archiveId, parentFolderId, manifestPath, allowPublic }) => jsonResult({
+      ...await applyStoryManifest({
         client,
         ledger,
         progress,
@@ -41894,8 +41967,9 @@ var registerStoryTools = (server, {
         allowPublic,
         deadline: Date.now() + (applyBudgetMilliseconds ?? APPLY_BUDGET_MILLISECONDS2),
         processingPollMilliseconds: uploadOptions?.pollIntervalMilliseconds
-      })
-    )
+      }),
+      ...manifestTimeZoneNote(await readManifest(manifestPath))
+    })
   );
   server.registerTool(
     "set_record_details",
@@ -41907,7 +41981,9 @@ var registerStoryTools = (server, {
         recordId: id6,
         title: external_exports.string().min(1).optional(),
         description: external_exports.string().optional(),
-        date: external_exports.string().refine(isSupportedEdtf, { error: "Not a supported EDTF date" }).optional(),
+        date: external_exports.string().refine(isSupportedEdtf, { error: "Not a supported EDTF date" }).optional().describe(
+          "Give a time its UTC offset ('2024-06-01T18:30:00-05:00'); without one, Permanent reads it as UTC."
+        ),
         location: place.optional(),
         altText: external_exports.string().optional(),
         keywords: external_exports.array(external_exports.string().min(1)).optional()
@@ -41929,7 +42005,11 @@ var registerStoryTools = (server, {
           keywords
         );
       }
-      return jsonResult({ updated: true, recordId });
+      return jsonResult({
+        updated: true,
+        recordId,
+        ...timeZoneNote([details.date])
+      });
     }
   );
   server.registerTool(

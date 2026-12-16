@@ -46,16 +46,19 @@ until the member has reviewed it.
      it matters. Use names only when the member has told you who people
      are. Never guess names or relationships.
    - **alt text**: what the image shows, for someone who can't see it.
-   - a **date**, in EDTF: `2024-06-01T18:30:00` when the camera date is
-     reliable, `2024-06-01` or `2024-06` when it is not, `2024-06-01~` when
-     it is approximate. On Permanent, a photo without a date shows
-     the day it was uploaded and sorts last. If a photo has no camera
+   - a **date**, in EDTF: `2024-06-01T18:30:00-05:00` when the camera
+     date is reliable, `2024-06-01` or `2024-06` when it is not,
+     `2024-06-01~` when it is approximate. On Permanent, a photo without a
+     date shows the day it was uploaded and sorts last. If a photo has no camera
      date, ask the member when it was taken. If they don't know, offer
      the event's date marked `~`, or leave the date out once they know
-     it will show the upload date. When `scan_photos` gives a time with a
-     UTC offset (`2024-06-01T18:30:00-05:00`), keep the offset. If other
-     times in the story have none, ask the member for the time zone and add
-     it: Permanent reads those times as UTC, so a mix sorts out of order.
+     it will show the upload date.
+     Keep the UTC offset (`-05:00`) when `scan_photos` gives one. When a
+     time has none, ask the member which time zone the photos were taken in,
+     and add the offset for that date, allowing for daylight saving. Without
+     it, Permanent reads the time as UTC, so it can show the wrong time and
+     sort out of order. If they don't know, leave the time as it is and tell
+     them it may show a few hours off.
    - a **location**: a place name when the member told you the place. Exact
      GPS coordinates can reveal someone's home, so ask the member before
      keeping them. If they haven't said yes, leave `latitude` and
@@ -66,6 +69,10 @@ until the member has reviewed it.
 7. **Order.** Permanent sorts story folders by date, not by hand. Order
    items by setting their dates. If the member wants an order that differs
    from when photos were taken, adjust the dates and tell them you did.
+   A date without a time sorts as midnight UTC, which is the evening before
+   in the Americas. So in a story over several days, check that an item
+   with only a day doesn't land before the previous evening's photos. If it
+   would, ask the member roughly when in the day it belongs.
 8. **Save.** Call `save_story_manifest` with the full manifest. Save it in
    the photo folder as `story-manifest.json` unless the member prefers
    somewhere else. If validation fails, fix the manifest and save again.
@@ -111,7 +118,7 @@ the photos are on Permanent, until the member has approved the manifest.
 					"title": "Rosa greets the Ortiz cousins",
 					"description": "The cousins drove up from San Antonio.",
 					"altText": "An older woman hugs two young men on a front porch.",
-					"date": "2024-06-01T14:02:11",
+					"date": "2024-06-01T14:02:11-05:00",
 					"location": { "name": "Austin, Texas" },
 					"keywords": ["family", "arrivals"]
 				}

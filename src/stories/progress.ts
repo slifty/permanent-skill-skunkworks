@@ -34,6 +34,11 @@ export class StoryProgress {
 		return (await this.read())[key] === digest;
 	}
 
+	public async isAnyApplied(key: string, digests: string[]): Promise<boolean> {
+		const { [key]: applied } = await this.read();
+		return applied !== undefined && digests.includes(applied);
+	}
+
 	public async markApplied(key: string, digest: string): Promise<void> {
 		const next = this.pending.then(async () => {
 			const entries = await this.read();

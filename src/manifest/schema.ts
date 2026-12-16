@@ -20,7 +20,7 @@ const date = z
 	.string()
 	.refine(isSupportedEdtf, { error: "Not a supported EDTF date" })
 	.describe(
-		"EDTF date: '2024-06-01', '2024-06-01T18:30:00', '2024-06', '2024~' or '2024-06-01/2024-06-02'",
+		"EDTF date: '2024-06-01', '2024-06-01T18:30:00-05:00', '2024-06', '2024~' or '2024-06-01/2024-06-02'. Give a time its UTC offset; without one, Permanent reads it as UTC.",
 	);
 
 const absolutePath = z
