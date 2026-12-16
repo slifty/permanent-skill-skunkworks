@@ -39038,7 +39038,7 @@ var StoryProgress = class {
 import { readFile as readFile4, readdir } from "node:fs/promises";
 import { dirname as dirname3, join as join5, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-var SERVER_VERSION = "0.1.21";
+var SERVER_VERSION = "0.1.22";
 var PLUGIN_NAME = "permanent";
 var pluginManifest = external_exports.looseObject({
   name: external_exports.string(),
@@ -39185,6 +39185,7 @@ var recordVo = external_exports.looseObject({
   displayName: optionalString,
   description: optionalString,
   displayDT: optionalString,
+  displayTime: optionalString,
   type: external_exports.string(),
   status: optionalString,
   uploadFileName: optionalString
@@ -39196,6 +39197,7 @@ var folderVo = external_exports.looseObject({
   displayName: optionalString,
   description: optionalString,
   displayDT: optionalString,
+  displayTime: optionalString,
   displayEndDT: optionalString,
   type: external_exports.string(),
   status: optionalString,
@@ -39218,6 +39220,7 @@ var summarizeFolder = (vo) => ({
   name: vo.displayName ?? "",
   kind: stripPrefix(vo.type, "type.folder.") ?? vo.type,
   date: orUndefined(vo.displayDT),
+  edtfDate: orUndefined(vo.displayTime),
   endDate: orUndefined(vo.displayEndDT),
   description: orUndefined(vo.description)
 });
@@ -39228,6 +39231,7 @@ var summarizeRecord = (vo) => ({
   fileName: orUndefined(vo.uploadFileName),
   kind: stripPrefix(vo.type, "type.record.") ?? vo.type,
   date: orUndefined(vo.displayDT),
+  edtfDate: orUndefined(vo.displayTime),
   description: orUndefined(vo.description),
   status: stripPrefix(vo.status, "status.")
 });
@@ -39336,7 +39340,7 @@ var registerArchiveTools = (server, client) => {
     "browse_folder",
     {
       title: "Browse a Permanent folder",
-      description: "Show a folder's sub-folders and files. Without a folderId, shows the archive's top-level folders: 'My Files' (root.private, where new work goes) and 'Public' (root.public, visible to everyone).",
+      description: "Show a folder's sub-folders and files. Without a folderId, shows the archive's top-level folders: 'My Files' (root.private, where new work goes) and 'Public' (root.public, visible to everyone). edtfDate is the date as Permanent stores it, with any approximate or uncertain mark and range; date is the older field, which holds only a start date and time. For a folder nobody has dated, edtfDate can be just when it was created, so go by date and endDate.",
       inputSchema: {
         archiveId: id,
         folderId: id.optional()
@@ -39486,7 +39490,7 @@ var edtfToDisplayRange = (value) => {
   }
   const [, endPart = ""] = value.split("/");
   const end = OPEN_INTERVAL_ENDS.has(endPart) ? void 0 : edtfToDisplayDate(endPart);
-  return { start, end: end ?? start };
+  return { edtf: value, start, end: end ?? start };
 };
 
 // src/manifest/schema.ts
@@ -39992,11 +39996,26 @@ var editableRecord = external_exports.looseObject({
 var withoutUndefined = (value) => Object.fromEntries(
   Object.entries(value).filter(([, entry]) => entry !== void 0)
 );
-var updateRecordDetails = async (client, recordId, details) => {
+var storedDate = external_exports.object({
+  data: external_exports.object({ displayTime: external_exports.string().nullish() }).optional()
+});
+var storeEdtfDate = async (client, path, date6) => {
+  const { data } = await client.stela({
+    path,
+    method: "PATCH",
+    body: { displayTime: date6 },
+    schema: storedDate
+  });
+  if (data?.displayTime !== date6) {
+    throw new Error(
+      `Permanent didn't store the date ${date6}: it has ${data?.displayTime ?? "no EDTF date"}`
+    );
+  }
+};
+var updateStelaRecordFields = async (client, recordId, details) => {
   const body = withoutUndefined({
     displayName: details.title,
     description: details.description,
-    displayTime: details.date,
     location: details.location === void 0 ? void 0 : withoutUndefined({ ...details.location })
   });
   if (Object.keys(body).length === 0) {
@@ -40036,6 +40055,17 @@ var updateBackEndRecordFields = async (client, archiveId, recordId, fields) => {
     schema: external_exports.unknown()
   });
 };
+var updateRecord = async (client, archiveId, recordId, details) => {
+  const { date: date6, altText } = details;
+  await updateStelaRecordFields(client, recordId, details);
+  await updateBackEndRecordFields(client, archiveId, recordId, {
+    altText,
+    displayDate: date6 === void 0 ? void 0 : edtfToDisplayDate(date6)
+  });
+  if (date6 !== void 0) {
+    await storeEdtfDate(client, `/records/${recordId}`, date6);
+  }
+};
 var inArchive = async (client, archive, work) => {
   await client.withSessionLock(async () => {
     await client.legacy("/archive/change", [
@@ -40068,8 +40098,8 @@ var updateFolder = async (client, archive, details) => {
     displayName: details.name,
     description: details.description,
     thumbArchiveNbr: details.coverArchiveNbr,
-    displayDT: details.displayDate,
-    displayEndDT: details.displayEndDate
+    displayDT: details.date?.start,
+    displayEndDT: details.date?.end
   });
   const folder = withoutUndefined({
     folderId: details.folderId,
@@ -40078,8 +40108,8 @@ var updateFolder = async (client, archive, details) => {
     displayName: details.name,
     description: details.description,
     thumbArchiveNbr: details.coverArchiveNbr,
-    displayDT: details.displayDate,
-    displayEndDT: details.displayEndDate
+    displayDT: details.date?.start,
+    displayEndDT: details.date?.end
   });
   await inArchive(client, archive, async () => {
     if (Object.keys(changes).length > 0) {
@@ -40093,6 +40123,13 @@ var updateFolder = async (client, archive, details) => {
       ]);
     }
   });
+  if (details.date !== void 0) {
+    await storeEdtfDate(
+      client,
+      `/folders/${details.folderId}`,
+      details.date.edtf
+    );
+  }
 };
 
 // src/permanent/view.ts
@@ -40102,6 +40139,7 @@ var viewableRecord = external_exports.looseObject({
   description: external_exports.string().nullish(),
   altText: external_exports.string().nullish(),
   displayDT: external_exports.string().nullish(),
+  displayTime: external_exports.string().nullish(),
   uploadFileName: external_exports.string().nullish(),
   type: external_exports.string().nullish(),
   thumbURL500: external_exports.string().nullish(),
@@ -40177,7 +40215,8 @@ var fieldsOf = (record2) => {
     title: title === void 0 || isFileNameTitle(title, fileName) ? void 0 : title,
     description: orUndefined2(record2.description),
     altText: orUndefined2(record2.altText),
-    date: orUndefined2(record2.displayDT)
+    date: orUndefined2(record2.displayDT),
+    edtfDate: orUndefined2(record2.displayTime)
   };
 };
 var readRecordFields = async (client, archiveId, recordId) => fieldsOf(await readRecord(client, archiveId, recordId));
@@ -40263,6 +40302,10 @@ var writePlan = async (path, plan) => {
 // src/describe/apply-plan.ts
 var FIELDS = ["title", "description", "altText", "date"];
 var describe3 = (error62) => error62 instanceof Error ? error62.message : String(error62);
+var DATED_ENTRY_VERSION = 2;
+var entryDigest = (entry) => digestOf(
+  entry.date === void 0 ? entry : { version: DATED_ENTRY_VERSION, entry }
+);
 var fieldsToWrite = (entry, current) => {
   const proposed = FIELDS.filter((field) => entry[field] !== void 0);
   const replaceable = (field) => entry.overwrite === true || Array.isArray(entry.overwrite) && entry.overwrite.includes(field);
@@ -40273,15 +40316,11 @@ var fieldsToWrite = (entry, current) => {
 };
 var writeFields = async (client, archiveId, entry, fields) => {
   const chosen = (field) => fields.includes(field) ? entry[field] : void 0;
-  const date6 = chosen("date");
-  await updateRecordDetails(client, entry.recordId, {
+  await updateRecord(client, archiveId, entry.recordId, {
     title: chosen("title"),
     description: chosen("description"),
-    date: date6
-  });
-  await updateBackEndRecordFields(client, archiveId, entry.recordId, {
     altText: chosen("altText"),
-    displayDate: date6 === void 0 ? void 0 : edtfToDisplayDate(date6)
+    date: chosen("date")
   });
 };
 var applyDescriptionPlan = async (request) => {
@@ -40301,7 +40340,7 @@ var applyDescriptionPlan = async (request) => {
     }
     progress.processed += 1;
     const key = `describe:${entry.recordId}`;
-    const digest = digestOf(entry);
+    const digest = entryDigest(entry);
     if (await request.progress.isApplied(key, digest)) {
       report.alreadyApplied += 1;
       return true;
@@ -40343,7 +40382,7 @@ var registerDescribeTools = (server, { client, progress, applyBudgetMilliseconds
     "view_record",
     {
       title: "Look at a Permanent file",
-      description: "Show a file that's already on Permanent: its preview image (so you can see it) and its current title, description, date and alt text. Fields that are empty, or a title that is just the file name, are left out.",
+      description: "Show a file that's already on Permanent: its preview image (so you can see it) and its current title, description, date and alt text. Fields that are empty, or a title that is just the file name, are left out. edtfDate is the date as Permanent stores it, with any approximate or uncertain mark and range; date is the older field, which holds only a start date and time.",
       inputSchema: { archiveId: id2, recordId: id2 },
       annotations: { readOnlyHint: true, openWorldHint: true }
     },
@@ -41425,7 +41464,7 @@ var uploadStory = async (context, folder, story) => {
 var DATE_ORDER = "display_date_asc";
 var CALENDAR_DAY_LENGTH = 10;
 var calendarDay = (value) => (value ?? "").slice(0, CALENDAR_DAY_LENGTH);
-var isPresented = (contents, look) => contents.sort === DATE_ORDER && ((look.description ?? "").trim() === "" || (contents.description ?? "").trim() !== "") && (look.date === void 0 || calendarDay(contents.date) === calendarDay(look.date.start) && calendarDay(contents.endDate) === calendarDay(look.date.end));
+var isPresented = (contents, look) => contents.sort === DATE_ORDER && ((look.description ?? "").trim() === "" || (contents.description ?? "").trim() !== "") && (look.date === void 0 || contents.edtfDate === look.date.edtf && calendarDay(contents.date) === calendarDay(look.date.start) && calendarDay(contents.endDate) === calendarDay(look.date.end));
 var presentFolder = async (context, folder, look) => {
   const read = async () => await getFolderContents(context.client, context.archiveId, folder.folderId);
   const before = await read();
@@ -41443,8 +41482,7 @@ var presentFolder = async (context, folder, look) => {
     folderLinkId: folder.folderLinkId,
     archiveNbr: folder.archiveNbr,
     ...settings,
-    displayDate: look.date?.start,
-    displayEndDate: look.date?.end,
+    date: look.date,
     sortByDate: true
   });
   if (!isPresented(await read(), look)) {
@@ -41466,6 +41504,24 @@ var missing = (path, actual) => ({
   actual
 });
 var textMismatch = (path, field, expected, actual) => expected === void 0 || sameText(expected, actual) ? [] : [{ path, field, expected, actual: actual ?? "" }];
+var dateMismatch = ({ path, date: date6 }, record2) => {
+  if (date6 === void 0) {
+    return [];
+  }
+  if (record2.edtfDate !== date6) {
+    return [
+      {
+        path,
+        field: "date",
+        expected: date6,
+        actual: record2.edtfDate ?? record2.date ?? ""
+      }
+    ];
+  }
+  const expectedDay = calendarDay2(edtfToDisplayDate(date6));
+  const actualDay = calendarDay2(record2.date);
+  return expectedDay === actualDay ? [] : [{ path, field: "date", expected: expectedDay, actual: actualDay }];
+};
 var itemMismatches = (item, recordId, record2) => {
   if (recordId === void 0) {
     return [missing(item.path, "not uploaded: see conflicts or duplicates")];
@@ -41473,9 +41529,6 @@ var itemMismatches = (item, recordId, record2) => {
   if (record2 === void 0) {
     return [missing(item.path, "not found in the story's folder")];
   }
-  const expectedDay = calendarDay2(
-    item.date === void 0 ? void 0 : edtfToDisplayDate(item.date)
-  );
   return [
     ...textMismatch(item.path, "title", item.title, record2.name),
     ...textMismatch(
@@ -41484,14 +41537,7 @@ var itemMismatches = (item, recordId, record2) => {
       item.description,
       record2.description
     ),
-    ...expectedDay === "" || expectedDay === calendarDay2(record2.date) ? [] : [
-      {
-        path: item.path,
-        field: "date",
-        expected: expectedDay,
-        actual: calendarDay2(record2.date)
-      }
-    ]
+    ...dateMismatch(item, record2)
   ];
 };
 var narrativeMismatch = (story, contents) => {
@@ -41601,27 +41647,19 @@ var applyKeywords = async (context, recordId, keywords) => {
     })
   );
 };
-var ITEM_METADATA_VERSION = 2;
+var ITEM_METADATA_VERSION = 3;
 var applyItemMetadata = async (context, recordId, item) => {
   const { keywords = [], ...details } = item;
   const key = `record:${recordId}`;
   const digest = digestOf({ version: ITEM_METADATA_VERSION, details });
   if (!await context.progress.isApplied(key, digest)) {
-    await updateRecordDetails(context.client, recordId, {
+    await updateRecord(context.client, context.archiveId, recordId, {
       title: details.title,
       description: details.description,
       date: details.date,
-      location: details.location
+      location: details.location,
+      altText: details.altText
     });
-    await updateBackEndRecordFields(
-      context.client,
-      context.archiveId,
-      recordId,
-      {
-        altText: details.altText,
-        displayDate: details.date === void 0 ? void 0 : edtfToDisplayDate(details.date)
-      }
-    );
     await context.progress.markApplied(key, digest);
   }
   await applyKeywords(context, recordId, keywords);
@@ -41881,12 +41919,8 @@ var registerStoryTools = (server, {
         openWorldHint: true
       }
     },
-    async ({ archiveId, recordId, altText, keywords, ...details }) => {
-      await updateRecordDetails(client, recordId, details);
-      await updateBackEndRecordFields(client, archiveId, recordId, {
-        altText,
-        displayDate: details.date === void 0 ? void 0 : edtfToDisplayDate(details.date)
-      });
+    async ({ archiveId, recordId, keywords, ...details }) => {
+      await updateRecord(client, archiveId, recordId, details);
       if (keywords !== void 0 && keywords.length > 0) {
         await addRecordKeywords(
           client,

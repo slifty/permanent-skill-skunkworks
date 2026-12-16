@@ -340,7 +340,9 @@ describe("apply_story_manifest", () => {
 			archive.records.get(Number(path.split("/").pop()))?.uploadFileName ===
 			"IMG_0001.jpg";
 		test.fake.routes.set("PATCH /api/v2/records/*", async (request) =>
-			dropsChanges(request.path) ? { body: {} } : await patch(request),
+			dropsChanges(request.path)
+				? { body: { data: request.body } }
+				: await patch(request),
 		);
 		test.fake.routes.set("POST /api/record/update", async (request) => {
 			const { recordId } = z
@@ -365,7 +367,7 @@ describe("apply_story_manifest", () => {
 					title: "Everyone arrives",
 					mismatches: [
 						{ field: "title", expected: "The Ortiz cousins pull up" },
-						{ field: "date", expected: "2024-06-01" },
+						{ field: "date", expected: "2024-06-01T10:00:00" },
 					],
 				},
 				{ title: "Ninety candles" },
@@ -579,6 +581,59 @@ describe("apply_story_manifest", () => {
 		expect(must(archive.folderNamed("Rosa's 90th"))).toMatchObject({
 			displayDT: "1934-05-02T00:00:00",
 			displayEndDT: "2021-11-18T00:00:00",
+			displayTime: "1934-05-02/2021-11-18",
+		});
+	});
+
+	it.each(["1944%", "1944~", "1944?", "1975-06/1975-08", "1975-06/.."])(
+		"stores an item dated %s as EDTF and reads it back",
+		async (date) => {
+			const { test, archive, manifest, manifestPath } = await setUp();
+			must(must(manifest.stories[1]).items[0]).date = date;
+			await writeManifest(manifestPath, manifest);
+			const client = await connectClient(test);
+
+			const outcome = await callTool(client, "apply_story_manifest", {
+				archiveId: 7,
+				parentFolderId: MY_FILES_ID,
+				manifestPath,
+			});
+			const { folderId } = must(archive.folderNamed("Ninety candles"));
+			const listing = await callTool(client, "browse_folder", {
+				archiveId: 7,
+				folderId,
+			});
+
+			expect(outcome.json()).toMatchObject({ done: true });
+			expect(archive.recordsIn(folderId)).toMatchObject([
+				{ displayTime: date },
+			]);
+			expect(listing.json()).toMatchObject({ records: [{ edtfDate: date }] });
+		},
+	);
+
+	it("fails an item whose EDTF date Permanent doesn't store", async () => {
+		const { test, manifestPath } = await setUp();
+		test.fake.routes.set("PATCH /api/v2/records/*", () => ({
+			body: { data: { displayTime: null } },
+		}));
+		const client = await connectClient(test);
+
+		const outcome = await callTool(client, "apply_story_manifest", {
+			archiveId: 7,
+			parentFolderId: MY_FILES_ID,
+			manifestPath,
+		});
+
+		const notStored = {
+			error: expect.stringContaining("didn't store the date") as unknown,
+		};
+		expect(outcome.json()).toMatchObject({
+			done: false,
+			stories: [
+				{ title: "Everyone arrives", failed: [notStored, notStored] },
+				{ title: "Ninety candles" },
+			],
 		});
 	});
 
@@ -700,6 +755,63 @@ describe("set_record_details and set_folder_details", () => {
 			description: "The best part.",
 			thumbArchiveNbr: cake?.archiveNbr,
 		});
+	});
+
+	it("stores a file's EDTF date and shows it in view_record", async () => {
+		const { test, archive, manifestPath } = await setUp();
+		const client = await connectClient(test);
+		await callTool(client, "apply_story_manifest", {
+			archiveId: 7,
+			parentFolderId: MY_FILES_ID,
+			manifestPath,
+		});
+		const { folderId } = must(archive.folderNamed("Ninety candles"));
+		const cake = must(archive.recordsIn(folderId)[0]);
+		const target = { archiveId: 7, recordId: cake.recordId };
+
+		const updated = await callTool(client, "set_record_details", {
+			...target,
+			date: "1944%",
+		});
+		await callTool(client, "set_record_details", {
+			...target,
+			altText: "A cake covered in lit candles.",
+		});
+		const viewed = await callTool(client, "view_record", target);
+
+		expect(updated.isError).toBe(false);
+		expect(cake.displayTime).toBe("1944%");
+		expect(viewed.json()).toMatchObject({
+			edtfDate: "1944%",
+			date: "1944-01-01T00:00:00",
+		});
+	});
+
+	it("says so when Permanent doesn't store a file's EDTF date", async () => {
+		const { test, archive, manifestPath } = await setUp();
+		const client = await connectClient(test);
+		await callTool(client, "apply_story_manifest", {
+			archiveId: 7,
+			parentFolderId: MY_FILES_ID,
+			manifestPath,
+		});
+		const cake = must(
+			archive.recordsIn(
+				must(archive.folderNamed("Ninety candles")).folderId,
+			)[0],
+		);
+		test.fake.routes.set("PATCH /api/v2/records/*", () => ({
+			body: { data: { displayTime: "1944-01-01T00:00:00Z" } },
+		}));
+
+		const outcome = await callTool(client, "set_record_details", {
+			archiveId: 7,
+			recordId: cake.recordId,
+			date: "1944%",
+		});
+
+		expect(outcome.isError).toBe(true);
+		expect(outcome.text).toContain("didn't store the date 1944%");
 	});
 
 	it("rejects a cover from another folder", async () => {
