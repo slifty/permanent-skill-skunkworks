@@ -39,7 +39,8 @@ has reviewed your drafts.
      something the member told you or something written in the image.
      Every file already has a date (at least its upload time), so a new
      date needs `"overwrite": ["date"]` on that entry. Don't replace a
-     date that looks like a real camera date.
+     date that looks like a real camera date. If you give a time, include
+     its UTC offset (`2024-06-01T18:30:00-05:00`).
    - Leave a field out rather than guess.
 5. **Save the plan.** Call `save_description_plan` with every entry
    (`recordId`, `fileName` and the fields you drafted), saved somewhere the

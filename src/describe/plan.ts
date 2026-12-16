@@ -18,7 +18,10 @@ const planEntry = z.object({
 	date: z
 		.string()
 		.refine(isSupportedEdtf, { error: "Not a supported EDTF date" })
-		.optional(),
+		.optional()
+		.describe(
+			"Give a time its UTC offset ('2024-06-01T18:30:00-05:00'); without one, Permanent reads it as UTC.",
+		),
 	overwrite: z
 		.union([
 			z.boolean(),

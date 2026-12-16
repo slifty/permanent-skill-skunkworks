@@ -1,4 +1,5 @@
 import { runInOrder } from "../concurrency.ts";
+import { hasUtcOffset } from "../dates/edtf.ts";
 import { updateRecord } from "../permanent/metadata.ts";
 import { readRecordFields } from "../permanent/view.ts";
 import { digestOf } from "../stories/progress.ts";
@@ -32,11 +33,29 @@ const describe = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error);
 
 const DATED_ENTRY_VERSION = 2;
+const OFFSET_ENTRY_VERSION = 3;
+
+const versionedDigest = (version: number, entry: PlanEntry): string =>
+	digestOf({ version, entry });
 
 const entryDigest = (entry: PlanEntry): string =>
-	digestOf(
-		entry.date === undefined ? entry : { version: DATED_ENTRY_VERSION, entry },
-	);
+	entry.date === undefined
+		? digestOf(entry)
+		: versionedDigest(
+				hasUtcOffset(entry.date) ? OFFSET_ENTRY_VERSION : DATED_ENTRY_VERSION,
+				entry,
+			);
+
+const digestsWithWrongDates = (entry: PlanEntry): string[] => [
+	digestOf(entry),
+	versionedDigest(DATED_ENTRY_VERSION, entry),
+];
+
+const onlyDate = ({ recordId, date, overwrite }: PlanEntry): PlanEntry => ({
+	recordId,
+	date,
+	overwrite,
+});
 
 const fieldsToWrite = (
 	entry: PlanEntry,
@@ -98,7 +117,14 @@ export const applyDescriptionPlan = async (
 				plan.archiveId,
 				entry.recordId,
 			);
-			const { write, keep } = fieldsToWrite(entry, current);
+			const onlyDateIsWrong = await request.progress.isAnyApplied(
+				key,
+				digestsWithWrongDates(entry),
+			);
+			const { write, keep } = fieldsToWrite(
+				onlyDateIsWrong ? onlyDate(entry) : entry,
+				current,
+			);
 			if (write.length > 0) {
 				await writeFields(request.client, plan.archiveId, entry, write);
 				report.updated.push({ recordId: entry.recordId, fields: write });

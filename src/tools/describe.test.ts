@@ -16,6 +16,7 @@ import {
 import { buildJpeg } from "../testing/jpeg.ts";
 import { must } from "../testing/must.ts";
 import { startTestPermanent } from "../testing/permanent.ts";
+import type { PlanEntry } from "../describe/plan.ts";
 import type { FakeRecord } from "../testing/fake-archive.ts";
 import type { TestPermanent } from "../testing/permanent.ts";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -254,31 +255,61 @@ describe("description plans", () => {
 		});
 	});
 
-	it("rewrites a date an earlier version applied without its EDTF", async () => {
-		const { test, client, root, bare } = await setUp();
-		const path = join(root, "describe-plan.json");
-		const entry = {
-			recordId: bare.recordId,
+	it.each([
+		{
+			appliedBy: "0.1.21",
 			date: "1944~",
-			overwrite: ["date"],
-		};
-		await callTool(client, "save_description_plan", {
-			path,
-			plan: { version: 1, archiveId: 7, entries: [entry] },
-		});
-		const {
-			entries: [saved],
-		} = await readPlan(path);
-		await test.progress.markApplied(
-			`describe:${bare.recordId}`,
-			digestOf(must(saved)),
-		);
+			digested: (entry: PlanEntry): unknown => entry,
+			displayDT: "1944-01-01T00:00:00",
+		},
+		{
+			appliedBy: "0.1.22",
+			date: "2024-06-01T22:30:59-04:00",
+			digested: (entry: PlanEntry): unknown => ({ version: 2, entry }),
+			displayDT: "2024-06-02T02:30:59",
+		},
+	])(
+		"repairs only the date of an entry $appliedBy applied",
+		async ({ date, digested, displayDT }) => {
+			const { test, client, root, bare } = await setUp();
+			const path = join(root, "describe-plan.json");
+			const entry = {
+				recordId: bare.recordId,
+				title: "Drafted title",
+				description: "Drafted description.",
+				date,
+				overwrite: true,
+			};
+			bare.displayName = "Retitled on Permanent";
+			bare.description = "Rewritten on Permanent.";
+			await callTool(client, "save_description_plan", {
+				path,
+				plan: { version: 1, archiveId: 7, entries: [entry] },
+			});
+			const {
+				entries: [saved],
+			} = await readPlan(path);
+			await test.progress.markApplied(
+				`describe:${bare.recordId}`,
+				digestOf(digested(must(saved))),
+			);
 
-		const outcome = await callTool(client, "apply_description_plan", { path });
+			const outcome = await callTool(client, "apply_description_plan", {
+				path,
+			});
 
-		expect(outcome.json()).toMatchObject({ done: true, alreadyApplied: 0 });
-		expect(bare.displayTime).toBe("1944~");
-	});
+			expect(outcome.json()).toMatchObject({
+				done: true,
+				updated: [{ recordId: bare.recordId, fields: ["date"] }],
+			});
+			expect(bare).toMatchObject({
+				displayName: "Retitled on Permanent",
+				description: "Rewritten on Permanent.",
+				displayTime: date,
+				displayDT,
+			});
+		},
+	);
 
 	it("replaces the member's text only when the entry says so", async () => {
 		const { client, root, described } = await setUp();

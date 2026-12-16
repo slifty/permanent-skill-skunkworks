@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { edtfToDisplayDate, isEdtfDateTime, isSupportedEdtf } from "./edtf.ts";
+import {
+	edtfToDisplayDate,
+	isEdtfDateTime,
+	isSupportedEdtf,
+	lacksUtcOffset,
+} from "./edtf.ts";
 
 describe("isSupportedEdtf", () => {
 	it.each([
@@ -50,10 +55,26 @@ describe("isEdtfDateTime", () => {
 	});
 });
 
+describe("lacksUtcOffset", () => {
+	it.each([
+		["2024-06-01T18:30:00", true],
+		["2024-06-01T18:30:00Z", false],
+		["2024-06-01T18:30:00-05:00", false],
+		["2024-06-01", false],
+		["2024~", false],
+		[undefined, false],
+	])("says %s is %s", (value, expected) => {
+		expect(lacksUtcOffset(value)).toBe(expected);
+	});
+});
+
 describe("edtfToDisplayDate", () => {
 	it.each([
 		["2024-06-01T18:30:00", "2024-06-01T18:30:00"],
-		["2024-06-01T18:30:00-05:00", "2024-06-01T18:30:00-05:00"],
+		["2024-06-01T18:30:00-05:00", "2024-06-01T23:30:00"],
+		["2024-06-01T22:30:59-04:00", "2024-06-02T02:30:59"],
+		["2024-01-01T03:15:00+05:30", "2023-12-31T21:45:00"],
+		["2024-06-01T18:30:59Z", "2024-06-01T18:30:59"],
 		["2024-06-01", "2024-06-01T00:00:00"],
 		["2024-06", "2024-06-01T00:00:00"],
 		["2024", "2024-01-01T00:00:00"],

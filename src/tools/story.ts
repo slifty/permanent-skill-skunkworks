@@ -1,6 +1,8 @@
 import { isAbsolute } from "node:path";
 import { z } from "zod";
 import { isSupportedEdtf } from "../dates/edtf.ts";
+import { manifestTimeZoneNote, timeZoneNote } from "../dates/time-zone-note.ts";
+import { readManifest } from "../manifest/file.ts";
 import { findArchive, getFolderContents } from "../permanent/folders.ts";
 import {
 	addRecordKeywords,
@@ -69,8 +71,8 @@ export const registerStoryTools = (
 			},
 		},
 		async ({ archiveId, parentFolderId, manifestPath, allowPublic }) =>
-			jsonResult(
-				await applyStoryManifest({
+			jsonResult({
+				...(await applyStoryManifest({
 					client,
 					ledger,
 					progress,
@@ -81,8 +83,9 @@ export const registerStoryTools = (
 					deadline:
 						Date.now() + (applyBudgetMilliseconds ?? APPLY_BUDGET_MILLISECONDS),
 					processingPollMilliseconds: uploadOptions?.pollIntervalMilliseconds,
-				}),
-			),
+				})),
+				...manifestTimeZoneNote(await readManifest(manifestPath)),
+			}),
 	);
 
 	server.registerTool(
@@ -99,7 +102,10 @@ export const registerStoryTools = (
 				date: z
 					.string()
 					.refine(isSupportedEdtf, { error: "Not a supported EDTF date" })
-					.optional(),
+					.optional()
+					.describe(
+						"Give a time its UTC offset ('2024-06-01T18:30:00-05:00'); without one, Permanent reads it as UTC.",
+					),
 				location: place.optional(),
 				altText: z.string().optional(),
 				keywords: z.array(z.string().min(1)).optional(),
@@ -121,7 +127,11 @@ export const registerStoryTools = (
 					keywords,
 				);
 			}
-			return jsonResult({ updated: true, recordId });
+			return jsonResult({
+				updated: true,
+				recordId,
+				...timeZoneNote([details.date]),
+			});
 		},
 	);
 
