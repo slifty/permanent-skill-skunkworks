@@ -51,6 +51,30 @@ const textMismatch = (
 		? []
 		: [{ path, field, expected, actual: actual ?? "" }];
 
+const dateMismatch = (
+	{ path, date }: ManifestItem,
+	record: RecordSummary,
+): Mismatch[] => {
+	if (date === undefined) {
+		return [];
+	}
+	if (record.edtfDate !== date) {
+		return [
+			{
+				path,
+				field: "date",
+				expected: date,
+				actual: record.edtfDate ?? record.date ?? "",
+			},
+		];
+	}
+	const expectedDay = calendarDay(edtfToDisplayDate(date));
+	const actualDay = calendarDay(record.date);
+	return expectedDay === actualDay
+		? []
+		: [{ path, field: "date", expected: expectedDay, actual: actualDay }];
+};
+
 const itemMismatches = (
 	item: ManifestItem,
 	recordId: number | undefined,
@@ -62,9 +86,6 @@ const itemMismatches = (
 	if (record === undefined) {
 		return [missing(item.path, "not found in the story's folder")];
 	}
-	const expectedDay = calendarDay(
-		item.date === undefined ? undefined : edtfToDisplayDate(item.date),
-	);
 	return [
 		...textMismatch(item.path, "title", item.title, record.name),
 		...textMismatch(
@@ -73,16 +94,7 @@ const itemMismatches = (
 			item.description,
 			record.description,
 		),
-		...(expectedDay === "" || expectedDay === calendarDay(record.date)
-			? []
-			: [
-					{
-						path: item.path,
-						field: "date" as const,
-						expected: expectedDay,
-						actual: calendarDay(record.date),
-					},
-				]),
+		...dateMismatch(item, record),
 	];
 };
 

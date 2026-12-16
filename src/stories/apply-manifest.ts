@@ -1,5 +1,5 @@
 import { runInOrder } from "../concurrency.ts";
-import { edtfToDisplayDate, edtfToDisplayRange } from "../dates/edtf.ts";
+import { edtfToDisplayRange } from "../dates/edtf.ts";
 import { readManifest, writeManifest } from "../manifest/file.ts";
 import {
 	findArchive,
@@ -9,9 +9,8 @@ import {
 } from "../permanent/folders.ts";
 import {
 	addRecordKeywords,
-	updateBackEndRecordFields,
 	updateFolder,
-	updateRecordDetails,
+	updateRecord,
 } from "../permanent/metadata.ts";
 import {
 	processingField,
@@ -133,7 +132,7 @@ const applyKeywords = async (
 	);
 };
 
-const ITEM_METADATA_VERSION = 2;
+const ITEM_METADATA_VERSION = 3;
 
 const applyItemMetadata = async (
 	context: ApplyContext,
@@ -144,24 +143,13 @@ const applyItemMetadata = async (
 	const key = `record:${recordId}`;
 	const digest = digestOf({ version: ITEM_METADATA_VERSION, details });
 	if (!(await context.progress.isApplied(key, digest))) {
-		await updateRecordDetails(context.client, recordId, {
+		await updateRecord(context.client, context.archiveId, recordId, {
 			title: details.title,
 			description: details.description,
 			date: details.date,
 			location: details.location,
+			altText: details.altText,
 		});
-		await updateBackEndRecordFields(
-			context.client,
-			context.archiveId,
-			recordId,
-			{
-				altText: details.altText,
-				displayDate:
-					details.date === undefined
-						? undefined
-						: edtfToDisplayDate(details.date),
-			},
-		);
 		await context.progress.markApplied(key, digest);
 	}
 	await applyKeywords(context, recordId, keywords);

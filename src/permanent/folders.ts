@@ -18,6 +18,7 @@ export interface FolderSummary {
 	name: string;
 	kind: string;
 	date?: string | undefined;
+	edtfDate?: string | undefined;
 	endDate?: string | undefined;
 	description?: string | undefined;
 }
@@ -29,6 +30,7 @@ export interface RecordSummary {
 	fileName?: string | undefined;
 	kind: string;
 	date?: string | undefined;
+	edtfDate?: string | undefined;
 	description?: string | undefined;
 	status?: string | undefined;
 }
@@ -66,6 +68,7 @@ const summarizeFolder = (vo: FolderVo): FolderSummary => ({
 	name: vo.displayName ?? "",
 	kind: stripPrefix(vo.type, "type.folder.") ?? vo.type,
 	date: orUndefined(vo.displayDT),
+	edtfDate: orUndefined(vo.displayTime),
 	endDate: orUndefined(vo.displayEndDT),
 	description: orUndefined(vo.description),
 });
@@ -77,6 +80,7 @@ const summarizeRecord = (vo: z.infer<typeof recordVo>): RecordSummary => ({
 	fileName: orUndefined(vo.uploadFileName),
 	kind: stripPrefix(vo.type, "type.record.") ?? vo.type,
 	date: orUndefined(vo.displayDT),
+	edtfDate: orUndefined(vo.displayTime),
 	description: orUndefined(vo.description),
 	status: stripPrefix(vo.status, "status."),
 });

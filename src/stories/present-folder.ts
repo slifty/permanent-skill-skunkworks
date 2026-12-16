@@ -7,6 +7,7 @@ import type {
 	FolderContents,
 	FolderSummary,
 } from "../permanent/folders.ts";
+import type { FolderDate } from "../permanent/metadata.ts";
 import type { StoryProgress } from "./progress.ts";
 
 export interface PresentContext {
@@ -19,7 +20,7 @@ export interface PresentContext {
 export interface FolderLook {
 	description?: string | undefined;
 	coverRecordId?: number | undefined;
-	date?: { start: string; end: string } | undefined;
+	date?: FolderDate | undefined;
 }
 
 const DATE_ORDER = "display_date_asc";
@@ -33,7 +34,8 @@ const isPresented = (contents: FolderContents, look: FolderLook): boolean =>
 	((look.description ?? "").trim() === "" ||
 		(contents.description ?? "").trim() !== "") &&
 	(look.date === undefined ||
-		(calendarDay(contents.date) === calendarDay(look.date.start) &&
+		(contents.edtfDate === look.date.edtf &&
+			calendarDay(contents.date) === calendarDay(look.date.start) &&
 			calendarDay(contents.endDate) === calendarDay(look.date.end)));
 
 export const presentFolder = async (
@@ -65,8 +67,7 @@ export const presentFolder = async (
 		folderLinkId: folder.folderLinkId,
 		archiveNbr: folder.archiveNbr,
 		...settings,
-		displayDate: look.date?.start,
-		displayEndDate: look.date?.end,
+		date: look.date,
 		sortByDate: true,
 	});
 	if (!isPresented(await read(), look)) {

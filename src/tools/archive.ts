@@ -34,7 +34,7 @@ export const registerArchiveTools = (
 		{
 			title: "Browse a Permanent folder",
 			description:
-				"Show a folder's sub-folders and files. Without a folderId, shows the archive's top-level folders: 'My Files' (root.private, where new work goes) and 'Public' (root.public, visible to everyone).",
+				"Show a folder's sub-folders and files. Without a folderId, shows the archive's top-level folders: 'My Files' (root.private, where new work goes) and 'Public' (root.public, visible to everyone). edtfDate is the date as Permanent stores it, with any approximate or uncertain mark and range; date is the older field, which holds only a start date and time. For a folder nobody has dated, edtfDate can be just when it was created, so go by date and endDate.",
 			inputSchema: {
 				archiveId: id,
 				folderId: id.optional(),

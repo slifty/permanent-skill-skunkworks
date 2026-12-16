@@ -52,7 +52,10 @@ until the member has reviewed it.
      the day it was uploaded and sorts last. If a photo has no camera
      date, ask the member when it was taken. If they don't know, offer
      the event's date marked `~`, or leave the date out once they know
-     it will show the upload date.
+     it will show the upload date. When `scan_photos` gives a time with a
+     UTC offset (`2024-06-01T18:30:00-05:00`), keep the offset. If other
+     times in the story have none, ask the member for the time zone and add
+     it: Permanent reads those times as UTC, so a mix sorts out of order.
    - a **location**: a place name when the member told you the place. Exact
      GPS coordinates can reveal someone's home, so ask the member before
      keeping them. If they haven't said yes, leave `latitude` and

@@ -1,9 +1,5 @@
 import { runInOrder } from "../concurrency.ts";
-import { edtfToDisplayDate } from "../dates/edtf.ts";
-import {
-	updateBackEndRecordFields,
-	updateRecordDetails,
-} from "../permanent/metadata.ts";
+import { updateRecord } from "../permanent/metadata.ts";
 import { readRecordFields } from "../permanent/view.ts";
 import { digestOf } from "../stories/progress.ts";
 import { readPlan } from "./plan.ts";
@@ -35,6 +31,13 @@ export interface PlanReport {
 const describe = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error);
 
+const DATED_ENTRY_VERSION = 2;
+
+const entryDigest = (entry: PlanEntry): string =>
+	digestOf(
+		entry.date === undefined ? entry : { version: DATED_ENTRY_VERSION, entry },
+	);
+
 const fieldsToWrite = (
 	entry: PlanEntry,
 	current: RecordView,
@@ -57,15 +60,11 @@ const writeFields = async (
 ): Promise<void> => {
 	const chosen = (field: Field): string | undefined =>
 		fields.includes(field) ? entry[field] : undefined;
-	const date = chosen("date");
-	await updateRecordDetails(client, entry.recordId, {
+	await updateRecord(client, archiveId, entry.recordId, {
 		title: chosen("title"),
 		description: chosen("description"),
-		date,
-	});
-	await updateBackEndRecordFields(client, archiveId, entry.recordId, {
 		altText: chosen("altText"),
-		displayDate: date === undefined ? undefined : edtfToDisplayDate(date),
+		date: chosen("date"),
 	});
 };
 
@@ -88,7 +87,7 @@ export const applyDescriptionPlan = async (
 		}
 		progress.processed += 1;
 		const key = `describe:${entry.recordId}`;
-		const digest = digestOf(entry);
+		const digest = entryDigest(entry);
 		if (await request.progress.isApplied(key, digest)) {
 			report.alreadyApplied += 1;
 			return true;

@@ -125,7 +125,7 @@ export const edtfToDisplayDate = (value: string): string | undefined => {
 
 export const edtfToDisplayRange = (
 	value: string,
-): { start: string; end: string } | undefined => {
+): { edtf: string; start: string; end: string } | undefined => {
 	const start = edtfToDisplayDate(value);
 	if (start === undefined) {
 		return undefined;
@@ -134,5 +134,5 @@ export const edtfToDisplayRange = (
 	const end = OPEN_INTERVAL_ENDS.has(endPart)
 		? undefined
 		: edtfToDisplayDate(endPart);
-	return { start, end: end ?? start };
+	return { edtf: value, start, end: end ?? start };
 };

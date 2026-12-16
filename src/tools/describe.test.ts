@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { readPlan } from "../describe/plan.ts";
 import { MAX_DOWNLOAD_BYTES } from "../permanent/download.ts";
+import { digestOf } from "../stories/progress.ts";
 import { callTool, connectClient } from "../testing/client.ts";
 import {
 	FAKE_PREVIEW,
@@ -250,6 +252,32 @@ describe("description plans", () => {
 			alreadyApplied: 2,
 			updated: [],
 		});
+	});
+
+	it("rewrites a date an earlier version applied without its EDTF", async () => {
+		const { test, client, root, bare } = await setUp();
+		const path = join(root, "describe-plan.json");
+		const entry = {
+			recordId: bare.recordId,
+			date: "1944~",
+			overwrite: ["date"],
+		};
+		await callTool(client, "save_description_plan", {
+			path,
+			plan: { version: 1, archiveId: 7, entries: [entry] },
+		});
+		const {
+			entries: [saved],
+		} = await readPlan(path);
+		await test.progress.markApplied(
+			`describe:${bare.recordId}`,
+			digestOf(must(saved)),
+		);
+
+		const outcome = await callTool(client, "apply_description_plan", { path });
+
+		expect(outcome.json()).toMatchObject({ done: true, alreadyApplied: 0 });
+		expect(bare.displayTime).toBe("1944~");
 	});
 
 	it("replaces the member's text only when the entry says so", async () => {

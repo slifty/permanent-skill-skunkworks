@@ -16,6 +16,7 @@ export interface FakeFolder {
 	sort: string;
 	thumbArchiveNbr: string | null;
 	displayDT?: string | undefined;
+	displayTime?: string | undefined;
 	displayEndDT?: string | undefined;
 }
 
@@ -56,6 +57,14 @@ const legacyData = z.object({
 });
 
 const ok = (body: unknown): FakeReply => ({ body });
+
+const displayDateChange = (
+	before: string | undefined,
+	after: string | null | undefined,
+): { displayDT?: string; displayTime?: string } =>
+	typeof after !== "string" || after === before
+		? {}
+		: { displayDT: after, displayTime: `${after}Z` };
 
 const legacyOk = (): FakeReply =>
 	ok({
@@ -247,6 +256,9 @@ export class FakeArchive {
 		routes.set("POST /api/folder/sort", ({ body }) =>
 			this.legacyInArchive(() => this.sortFolder(body)),
 		);
+		routes.set("PATCH /api/v2/folders/*", (request) =>
+			this.patchFolder(request),
+		);
 		routes.set("GET /api/v2/folders/*", ({ path }) => {
 			const folderId = Number(path.split("/").at(-2));
 			return ok({
@@ -320,6 +332,7 @@ export class FakeArchive {
 					uploadFileName: record.uploadFileName,
 					description: record.description,
 					displayDT: record.displayDT,
+					displayTime: record.displayTime,
 					type: "type.record.image",
 					status: record.status,
 				})),
@@ -453,6 +466,7 @@ export class FakeArchive {
 			displayName: record.displayName,
 			description: record.description,
 			displayDT: record.displayDT,
+			displayTime: record.displayTime,
 			uploadFileName: record.uploadFileName,
 			type: "type.record.image",
 			thumbURL1000: `${this.cdnUrl}/cdn/${record.recordId}.thumb.w1000`,
@@ -484,7 +498,10 @@ export class FakeArchive {
 		record.description = update.description ?? null;
 		record.note = update.note ?? null;
 		record.altText = update.altText ?? null;
-		record.displayDT = update.displayDt ?? record.displayDT;
+		Object.assign(
+			record,
+			displayDateChange(record.displayDT, update.displayDt),
+		);
 		this.recalculateFolderDates(record.parentFolderId);
 		return ok({});
 	}
@@ -507,7 +524,25 @@ export class FakeArchive {
 		record.description = patch.description ?? record.description;
 		record.displayTime = patch.displayTime ?? record.displayTime;
 		record.location = patch.location ?? record.location;
-		return ok({ data: { recordId: String(record.recordId) } });
+		return ok({
+			data: {
+				recordId: String(record.recordId),
+				displayTime: record.displayTime,
+			},
+		});
+	}
+
+	private patchFolder({ path, body }: FakeRequest): FakeReply {
+		const folder = this.folders.get(Number(path.split("/").pop()));
+		if (folder === undefined) {
+			return { status: 404, body: {} };
+		}
+		const { displayTime } = z
+			.object({ displayTime: z.string() })
+			.strict()
+			.parse(body);
+		folder.displayTime = displayTime;
+		return ok({ data: { folderId: String(folder.folderId), displayTime } });
 	}
 
 	private legacyInArchive(work: () => FakeReply): FakeReply {
@@ -554,7 +589,7 @@ export class FakeArchive {
 						displayEndDT: z.string().optional(),
 					})
 					.parse(entry.FolderVO);
-				folder.displayDT = displayDT ?? folder.displayDT;
+				Object.assign(folder, displayDateChange(folder.displayDT, displayDT));
 				folder.displayEndDT = displayEndDT ?? folder.displayEndDT;
 				folder.displayName = displayName ?? folder.displayName;
 				folder.description = description ?? folder.description;

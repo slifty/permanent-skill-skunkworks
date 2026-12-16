@@ -31,7 +31,7 @@ export const registerDescribeTools = (
 		{
 			title: "Look at a Permanent file",
 			description:
-				"Show a file that's already on Permanent: its preview image (so you can see it) and its current title, description, date and alt text. Fields that are empty, or a title that is just the file name, are left out.",
+				"Show a file that's already on Permanent: its preview image (so you can see it) and its current title, description, date and alt text. Fields that are empty, or a title that is just the file name, are left out. edtfDate is the date as Permanent stores it, with any approximate or uncertain mark and range; date is the older field, which holds only a start date and time.",
 			inputSchema: { archiveId: id, recordId: id },
 			annotations: { readOnlyHint: true, openWorldHint: true },
 		},

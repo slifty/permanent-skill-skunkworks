@@ -1,12 +1,11 @@
 import { isAbsolute } from "node:path";
 import { z } from "zod";
-import { edtfToDisplayDate, isSupportedEdtf } from "../dates/edtf.ts";
+import { isSupportedEdtf } from "../dates/edtf.ts";
 import { findArchive, getFolderContents } from "../permanent/folders.ts";
 import {
 	addRecordKeywords,
-	updateBackEndRecordFields,
 	updateFolder,
-	updateRecordDetails,
+	updateRecord,
 } from "../permanent/metadata.ts";
 import { applyStoryManifest } from "../stories/apply-manifest.ts";
 import { jsonResult } from "./result.ts";
@@ -112,15 +111,8 @@ export const registerStoryTools = (
 				openWorldHint: true,
 			},
 		},
-		async ({ archiveId, recordId, altText, keywords, ...details }) => {
-			await updateRecordDetails(client, recordId, details);
-			await updateBackEndRecordFields(client, archiveId, recordId, {
-				altText,
-				displayDate:
-					details.date === undefined
-						? undefined
-						: edtfToDisplayDate(details.date),
-			});
+		async ({ archiveId, recordId, keywords, ...details }) => {
+			await updateRecord(client, archiveId, recordId, details);
 			if (keywords !== undefined && keywords.length > 0) {
 				await addRecordKeywords(
 					client,

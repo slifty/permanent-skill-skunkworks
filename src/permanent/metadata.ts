@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { edtfToDisplayDate } from "../dates/edtf.ts";
 import type { PermanentClient } from "./api.ts";
 
 export interface ArchiveRef {
@@ -17,6 +18,13 @@ export interface RecordDetails {
 	description?: string | undefined;
 	date?: string | undefined;
 	location?: PlaceInput | undefined;
+	altText?: string | undefined;
+}
+
+export interface FolderDate {
+	edtf: string;
+	start: string;
+	end: string;
 }
 
 export interface FolderDetails {
@@ -27,8 +35,7 @@ export interface FolderDetails {
 	description?: string | undefined;
 	coverArchiveNbr?: string | undefined;
 	sortByDate?: boolean | undefined;
-	displayDate?: string | undefined;
-	displayEndDate?: string | undefined;
+	date?: FolderDate | undefined;
 }
 
 export const SORT_BY_DATE = "sort.display_date_asc";
@@ -52,7 +59,29 @@ const withoutUndefined = (
 		Object.entries(value).filter(([, entry]) => entry !== undefined),
 	);
 
-export const updateRecordDetails = async (
+const storedDate = z.object({
+	data: z.object({ displayTime: z.string().nullish() }).optional(),
+});
+
+const storeEdtfDate = async (
+	client: PermanentClient,
+	path: string,
+	date: string,
+): Promise<void> => {
+	const { data } = await client.stela({
+		path,
+		method: "PATCH",
+		body: { displayTime: date },
+		schema: storedDate,
+	});
+	if (data?.displayTime !== date) {
+		throw new Error(
+			`Permanent didn't store the date ${date}: it has ${data?.displayTime ?? "no EDTF date"}`,
+		);
+	}
+};
+
+const updateStelaRecordFields = async (
 	client: PermanentClient,
 	recordId: number,
 	details: RecordDetails,
@@ -60,7 +89,6 @@ export const updateRecordDetails = async (
 	const body = withoutUndefined({
 		displayName: details.title,
 		description: details.description,
-		displayTime: details.date,
 		location:
 			details.location === undefined
 				? undefined
@@ -77,12 +105,12 @@ export const updateRecordDetails = async (
 	});
 };
 
-export interface BackEndRecordFields {
+interface BackEndRecordFields {
 	altText?: string | undefined;
 	displayDate?: string | undefined;
 }
 
-export const updateBackEndRecordFields = async (
+const updateBackEndRecordFields = async (
 	client: PermanentClient,
 	archiveId: number,
 	recordId: number,
@@ -113,6 +141,23 @@ export const updateBackEndRecordFields = async (
 		},
 		schema: z.unknown(),
 	});
+};
+
+export const updateRecord = async (
+	client: PermanentClient,
+	archiveId: number,
+	recordId: number,
+	details: RecordDetails,
+): Promise<void> => {
+	const { date, altText } = details;
+	await updateStelaRecordFields(client, recordId, details);
+	await updateBackEndRecordFields(client, archiveId, recordId, {
+		altText,
+		displayDate: date === undefined ? undefined : edtfToDisplayDate(date),
+	});
+	if (date !== undefined) {
+		await storeEdtfDate(client, `/records/${recordId}`, date);
+	}
 };
 
 export const inArchive = async (
@@ -162,8 +207,8 @@ export const updateFolder = async (
 		displayName: details.name,
 		description: details.description,
 		thumbArchiveNbr: details.coverArchiveNbr,
-		displayDT: details.displayDate,
-		displayEndDT: details.displayEndDate,
+		displayDT: details.date?.start,
+		displayEndDT: details.date?.end,
 	});
 	const folder = withoutUndefined({
 		folderId: details.folderId,
@@ -172,8 +217,8 @@ export const updateFolder = async (
 		displayName: details.name,
 		description: details.description,
 		thumbArchiveNbr: details.coverArchiveNbr,
-		displayDT: details.displayDate,
-		displayEndDT: details.displayEndDate,
+		displayDT: details.date?.start,
+		displayEndDT: details.date?.end,
 	});
 	await inArchive(client, archive, async () => {
 		if (Object.keys(changes).length > 0) {
@@ -187,4 +232,11 @@ export const updateFolder = async (
 			]);
 		}
 	});
+	if (details.date !== undefined) {
+		await storeEdtfDate(
+			client,
+			`/folders/${details.folderId}`,
+			details.date.edtf,
+		);
+	}
 };

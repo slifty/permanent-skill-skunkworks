@@ -7,6 +7,7 @@ const viewableRecord = z.looseObject({
 	description: z.string().nullish(),
 	altText: z.string().nullish(),
 	displayDT: z.string().nullish(),
+	displayTime: z.string().nullish(),
 	uploadFileName: z.string().nullish(),
 	type: z.string().nullish(),
 	thumbURL500: z.string().nullish(),
@@ -25,6 +26,7 @@ export interface RecordView {
 	description?: string | undefined;
 	altText?: string | undefined;
 	date?: string | undefined;
+	edtfDate?: string | undefined;
 	image?: { data: string; mimeType: string } | undefined;
 	imageProblem?: string | undefined;
 }
@@ -131,6 +133,7 @@ const fieldsOf = (record: z.infer<typeof viewableRecord>): RecordView => {
 		description: orUndefined(record.description),
 		altText: orUndefined(record.altText),
 		date: orUndefined(record.displayDT),
+		edtfDate: orUndefined(record.displayTime),
 	};
 };
 
